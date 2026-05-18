@@ -1,0 +1,37 @@
+To: Priya R.
+Subject: Re: Multi-agent system with long running agents
+
+Hi Priya,
+
+Good news — we traced both failures and the cache issue to specific, fixable root causes. Here's what we found and what we're changing.
+
+---
+
+Problem 1: SSO was fixed but the refund was dropped
+
+Your system is built to pick one category per ticket and send it to one specialist. When a ticket has two problems — SSO and billing — the coordinator picks the one the user seems most stuck on (SSO, in this case) and the other issue disappears. The billing specialist never ran, so nobody tried to issue the refund.
+
+The fix: we'll change the coordinator to detect all categories in a ticket and run a specialist for each one, in sequence. We'll also add a check before it writes the response: it has to confirm every issue the user raised has been resolved, or explicitly escalate the ones that weren't.
+
+---
+
+Problem 2: Rate limiting ticket read the plan config instead of the actual traffic data
+
+You have a Databricks tool (fetch_customer_v2_databricks) that has the per-endpoint traffic data — including the haywire retry spikes. Two things are stopping it from being called:
+
+1. Its description doesn't say when to use it. The coordinator sees five customer lookup tools with similar-sounding names and no guidance. The model just picks one.
+2. The technical specialist doesn't even have the tool in its toolbox — it's only in the coordinator's list, so the specialist doing the actual investigation can't reach it.
+
+The fix: rewrite the tool description to say exactly when to call it ("use for rate limiting, usage anomalies, or any behavioral traffic question"). Add it to the technical specialist's tools. Add a rule to the technical specialist's prompt: for rate limiting tickets, always check the Databricks data before writing a response.
+
+---
+
+Problem 3: Cache is saving nothing
+
+Your system prompt has the cache marker in the right place, but the first two lines of the same block are the timestamp and request ID — both unique per request. So the cache key changes every single call and never hits.
+
+The fix: pull the timestamp and request ID out into a separate, uncached block. Everything static (the instructions, examples, classification guide) stays in the cached block. Based on your token counts, you should see the 2,500-token example section hit cache from the second request onward.
+
+---
+
+Happy to jump on a call to walk through the specific prompt changes, or I can send diffs directly. Let me know which works better.
